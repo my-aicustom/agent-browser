@@ -16,10 +16,34 @@ import { dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { platform, arch } from 'os';
 import { emptyNativeBinaries, findNativeBinary, nativeTarget } from '../scripts/native.js';
+import { buildBosEnv, findDesktopBinary } from '../scripts/bos-env.mjs';
 
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
 async function main() {
+  const args = process.argv.slice(2);
+
+  if (args[0] === 'desktop') {
+    const desktopBin = findDesktopBinary(packageRoot);
+    if (!desktopBin) {
+      console.error('Error: agent-desktop native binary not found under vendor/node_modules/agent-desktop/bin');
+      process.exit(1);
+    }
+    const child = spawn(desktopBin, args.slice(1), {
+      stdio: 'inherit',
+      env: buildBosEnv(packageRoot, process.env, args.slice(1)),
+      windowsHide: false,
+    });
+    child.on('error', (err) => {
+      console.error(`Error executing desktop binary: ${err.message}`);
+      process.exit(1);
+    });
+    child.on('close', (code) => {
+      process.exit(code ?? 0);
+    });
+    return;
+  }
+
   const target = nativeTarget();
 
   if (!target) {
@@ -61,22 +85,18 @@ async function main() {
     }
   }
 
-  let runPath = binaryPath;
-  try {
-    const { linkNative, materializeBinary } = await import('../scripts/link-native.js');
-    try {
-      runPath = materializeBinary(packageRoot, binaryPath, target);
-    } catch {
-      runPath = binaryPath;
-    }
-    linkNative({ packageRoot, binary: runPath, target, entries: [process.argv[1]] });
-  } catch {
-    // Linking is an optimization; this launcher keeps working without it.
+  if (args[0] === 'audit' || (args[0] === '--json' && args[1] === 'audit')) {
+    const auditArgs = args[0] === '--json' ? ['--json', ...args.slice(2)] : args.slice(1);
+    const { runAudit } = await import('../scripts/audit.mjs');
+    const code = await runAudit(binaryPath, packageRoot, auditArgs);
+    process.exit(code);
   }
 
-  // Spawn the native binary with inherited stdio
-  const child = spawn(runPath, process.argv.slice(2), {
+  // Note: Do not replace this JS launcher via linkNative() so audit, desktop,
+  // and Disk-D environment defaults remain permanently active.
+  const child = spawn(binaryPath, args, {
     stdio: 'inherit',
+    env: buildBosEnv(packageRoot, process.env, args),
     windowsHide: false,
   });
 

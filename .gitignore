@@ -6,10 +6,16 @@ dist/
 
 # Native binaries (keep the launcher scripts)
 bin/agent-browser-*
+bin/*.exe
 bin/.install-method
 !bin/agent-browser
 !bin/agent-browser.cmd
+!bin/agent-browser.js
 packages/@agent-browser/cli-*/bin/
+
+# Local Disk-D vendor binaries and runtime artifacts
+vendor/
+.runtime/
 
 # Rust build artifacts
 cli/target/
